@@ -1,0 +1,34 @@
+detector:
+  model_path: checkpoints/yolo26l.pt
+  conf: 0.10
+  iou: 0.70
+  # 1080p frames are padded internally to a stride-32 size.
+  imgsz: [1088, 1920]
+  batch_size: 4
+  # Your one-class checkpoint reports names {0: 'item'}, so track class id 0.
+  class_ids: [0]
+  class_names:
+    - item
+
+reid:
+  enabled: true
+  model_name: osnet_x1_0
+  model_path: checkpoints/osnet_x1_0_market_256x128_amsgrad_ep150_stp60_lr0.0015_b64_fb10_softmax_labelsmooth_flip.pth
+  image_size: [256, 128]
+  embedding_dim: 512
+
+tracker:
+  TRACK_HIGH_THRESH: 0.20
+  TRACK_LOW_THRESH: 0.02
+  NEW_TRACK_THRESH: 0.20
+  TRACK_BUFFER: 60
+  MATCH_THRESH: 0.80
+  PROXIMITY_THRESH: 0.50
+  APPEARANCE_THRESH: 0.25
+  WITH_REID: true
+  MIN_BOX_AREA: 4
+
+output:
+  root: outputs
+  write_video: true
+  fourcc: mp4v

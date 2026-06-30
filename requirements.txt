@@ -1,0 +1,11 @@
+numpy
+opencv-python
+PyYAML
+scipy
+tqdm
+torch
+ultralytics
+lapx
+cython_bbox; platform_system != "Windows"
+# Install torchreid with:
+# pip install git+https://github.com/KaiyangZhou/deep-person-reid.git
