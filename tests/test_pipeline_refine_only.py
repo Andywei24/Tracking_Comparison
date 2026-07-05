@@ -1,4 +1,20 @@
-from src.pipeline import load_detections_csv, load_mot_tracks
+from src.pipeline import compute_sampling, load_detections_csv, load_mot_tracks
+
+
+def test_compute_sampling_downsamples_50fps_to_25fps():
+    stride, output_fps, total_frames = compute_sampling(50.0, 3000, 25.0)
+
+    assert stride == 2
+    assert output_fps == 25.0
+    assert total_frames == 1500
+
+
+def test_compute_sampling_keeps_native_rate_when_target_is_disabled():
+    stride, output_fps, total_frames = compute_sampling(50.0, 3000, None)
+
+    assert stride == 1
+    assert output_fps == 50.0
+    assert total_frames == 3000
 
 
 def test_load_detections_csv_round_trips_baseline_rows(tmp_path):

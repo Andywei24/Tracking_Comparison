@@ -591,12 +591,21 @@ def candidate_to_record(candidate: Sam3Candidate | None, frame_id: int, source_w
 
 
 class Sam3FallbackRunner:
-    def __init__(self, cfg: dict[str, Any], video_path: Path, output_dir: Path, frame_width: int, frame_height: int) -> None:
+    def __init__(
+        self,
+        cfg: dict[str, Any],
+        video_path: Path,
+        output_dir: Path,
+        frame_width: int,
+        frame_height: int,
+        source_frame_stride: int = 1,
+    ) -> None:
         self.cfg = cfg
         self.video_path = video_path
         self.output_dir = output_dir
         self.frame_width = frame_width
         self.frame_height = frame_height
+        self.source_frame_stride = max(1, int(source_frame_stride))
 
     def _configure_runtime(self) -> None:
         repo_path = str(Path(self.cfg["repo_path"]))
@@ -653,14 +662,17 @@ class Sam3FallbackRunner:
                 cache_dir = (
                     self.output_dir
                     / "sam3_frame_cache"
-                    / f"start_{window.start_frame:06d}_count_{sampled_count:06d}_stride_{frame_stride:03d}"
+                    / (
+                        f"start_{window.start_frame:06d}_count_{sampled_count:06d}"
+                        f"_stride_{frame_stride:03d}_srcstride_{self.source_frame_stride:03d}"
+                    )
                 )
                 extract_frame_window(
                     self.video_path,
                     cache_dir=cache_dir,
-                    start_frame_id=window.start_frame,
+                    start_frame_id=1 + (window.start_frame - 1) * self.source_frame_stride,
                     count=sampled_count,
-                    frame_stride=frame_stride,
+                    frame_stride=frame_stride * self.source_frame_stride,
                 )
                 anchor_box = find_anchor_box(
                     window,
@@ -841,7 +853,15 @@ def write_mot_rows(rows: Sequence[TrackRow], path: Path) -> None:
             write_track_row(writer, row, track_id=1)
 
 
-def draw_fused_tracks_video(video_path: Path, rows: Sequence[TrackRow], output_path: Path, fps: float, frame_size: tuple[int, int]) -> None:
+def draw_fused_tracks_video(
+    video_path: Path,
+    rows: Sequence[TrackRow],
+    output_path: Path,
+    fps: float,
+    frame_size: tuple[int, int],
+    total_frames: int | None = None,
+    source_frame_stride: int = 1,
+) -> None:
     rows_by_frame = {row.frame: row for row in rows}
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
@@ -852,9 +872,16 @@ def draw_fused_tracks_video(video_path: Path, rows: Sequence[TrackRow], output_p
         cap.release()
         raise RuntimeError(f"Could not create fused annotated video: {output_path}")
 
+    source_frame_stride = max(1, int(source_frame_stride))
     frame_id = 0
     trail: list[tuple[int, int]] = []
-    while True:
+    last_trail_frame: int | None = None
+    last_trail_point: tuple[int, int] | None = None
+    max_gap_frames = 2
+    max_jump_px = 160.0
+    while total_frames is None or frame_id < total_frames:
+        source_frame_idx = frame_id * source_frame_stride
+        cap.set(cv2.CAP_PROP_POS_FRAMES, source_frame_idx)
         ok, frame = cap.read()
         if not ok:
             break
@@ -867,10 +894,19 @@ def draw_fused_tracks_video(video_path: Path, rows: Sequence[TrackRow], output_p
             y2 = int(round(row.y + row.h))
             cx = int(round(row.x + row.w / 2.0))
             cy = int(round(row.y + row.h / 2.0))
+            if (
+                last_trail_frame is None
+                or last_trail_point is None
+                or frame_id - last_trail_frame > max_gap_frames
+                or float(np.hypot(cx - last_trail_point[0], cy - last_trail_point[1])) > max_jump_px
+            ):
+                trail = []
             trail.append((cx, cy))
             trail = trail[-30:]
             for idx in range(1, len(trail)):
                 cv2.line(frame, trail[idx - 1], trail[idx], (0, 160, 255), 2, cv2.LINE_AA)
+            last_trail_frame = frame_id
+            last_trail_point = (cx, cy)
             cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 255), 2)
             cv2.circle(frame, (cx, cy), 4, (0, 0, 255), -1, cv2.LINE_AA)
             cv2.putText(
@@ -898,6 +934,10 @@ def write_fusion_report(
     total_frames: int,
     frame_reasons: dict[int, tuple[str, ...]] | None = None,
     sam3_min_fusion_score: float = 0.7,
+    input_fps: float | None = None,
+    output_fps: float | None = None,
+    source_frame_stride: int = 1,
+    sam3_fusion_policy: str = "hard_frames_only",
 ) -> None:
     frame_reasons = frame_reasons or {}
     reason_counts = Counter(reason for reasons in frame_reasons.values() for reason in reasons)
@@ -910,6 +950,10 @@ def write_fusion_report(
     fused_frames = {row.frame for row in fused_rows}
     report = {
         "total_frames": total_frames,
+        "input_fps": input_fps,
+        "output_fps": output_fps,
+        "source_frame_stride": source_frame_stride,
+        "sam3_fusion_policy": sam3_fusion_policy,
         "windows": [asdict(window) for window in windows],
         "hard_frame_reason_counts": dict(sorted(reason_counts.items())),
         "hard_frame_reasons": {str(frame): list(reasons) for frame, reasons in sorted(frame_reasons.items())},

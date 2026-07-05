@@ -26,6 +26,15 @@ from .sam3_fallback import (
 from .trackers.deep_eiou import Deep_EIoU
 
 
+def compute_sampling(input_fps: float, total_source_frames: int, target_fps: float | None) -> tuple[int, float, int]:
+    if target_fps is None or target_fps <= 0 or target_fps >= input_fps:
+        return 1, input_fps, total_source_frames
+    source_frame_stride = max(1, int(round(input_fps / target_fps)))
+    output_fps = input_fps / source_frame_stride
+    total_output_frames = (total_source_frames + source_frame_stride - 1) // source_frame_stride
+    return source_frame_stride, output_fps, total_output_frames
+
+
 def detections_to_array(detections: list[Detection], min_box_area: float) -> tuple[np.ndarray, list[Detection]]:
     kept = [det for det in detections if det.width * det.height >= min_box_area]
     if not kept:
@@ -133,10 +142,13 @@ def run_pipeline(
     if not cap.isOpened():
         raise RuntimeError(f"Could not open video: {video_path}")
 
-    fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+    input_fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    total_source_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    target_fps_cfg = cfg["output"].get("target_fps")
+    target_fps = float(target_fps_cfg) if target_fps_cfg not in (None, "", 0) else None
+    source_frame_stride, output_fps, total_frames = compute_sampling(input_fps, total_source_frames, target_fps)
 
     root = resolve_path(output_root or cfg["output"]["root"])
     output_dir = root / video_path.stem
@@ -182,12 +194,12 @@ def run_pipeline(
                 image_size=reid_cfg["image_size"],
                 embedding_dim=reid_cfg.get("embedding_dim", 512),
             )
-        tracker = Deep_EIoU(tracker_cfg, frame_rate=fps)
+        tracker = Deep_EIoU(tracker_cfg, frame_rate=output_fps)
 
         writer = None
         if bool(cfg["output"].get("write_video", True)):
             fourcc = cv2.VideoWriter_fourcc(*str(cfg["output"].get("fourcc", "mp4v")))
-            writer = cv2.VideoWriter(str(video_out_path), fourcc, fps, (width, height))
+            writer = cv2.VideoWriter(str(video_out_path), fourcc, output_fps, (width, height))
             if not writer.isOpened():
                 cap.release()
                 raise RuntimeError(f"Could not create output video: {video_out_path}")
@@ -240,14 +252,18 @@ def run_pipeline(
                 frame_buffer.clear()
                 frame_numbers.clear()
 
-            frame_id = 0
+            source_frame_id = 0
+            sampled_frame_id = 0
             while True:
                 ok, frame = cap.read()
                 if not ok:
                     break
-                frame_id += 1
+                source_frame_id += 1
+                if (source_frame_id - 1) % source_frame_stride != 0:
+                    continue
+                sampled_frame_id += 1
                 frame_buffer.append(frame)
-                frame_numbers.append(frame_id)
+                frame_numbers.append(sampled_frame_id)
                 if len(frame_buffer) >= batch_size:
                     process_batch()
             process_batch()
@@ -277,6 +293,7 @@ def run_pipeline(
                 output_dir=output_dir,
                 frame_width=width,
                 frame_height=height,
+                source_frame_stride=source_frame_stride,
             )
             sam3_records, sam3_summaries = sam3_runner.run(
                 windows=windows,
@@ -286,6 +303,7 @@ def run_pipeline(
 
     write_sam3_csv(sam3_records, sam3_path)
     sam3_min_fusion_score = float(sam3_cfg.get("sam3_min_fusion_score", 0.7))
+    sam3_fusion_policy = str(sam3_cfg.get("sam3_fusion_policy", "hard_frames_only"))
     fused_rows = fuse_tracks(
         tracks_by_frame=tracks_by_frame,
         sam3_records=sam3_records,
@@ -293,7 +311,7 @@ def run_pipeline(
         total_frames=total_frames,
         frame_reasons=frame_reasons,
         suspicious_fallback_policy=str(sam3_cfg.get("suspicious_fallback_policy", "gap")),
-        sam3_fusion_policy=str(sam3_cfg.get("sam3_fusion_policy", "hard_frames_only")),
+        sam3_fusion_policy=sam3_fusion_policy,
         sam3_min_fusion_score=sam3_min_fusion_score,
     )
     write_mot_rows(fused_rows, fused_mot_path)
@@ -306,8 +324,20 @@ def run_pipeline(
         total_frames=total_frames,
         frame_reasons=frame_reasons,
         sam3_min_fusion_score=sam3_min_fusion_score,
+        input_fps=input_fps,
+        output_fps=output_fps,
+        source_frame_stride=source_frame_stride,
+        sam3_fusion_policy=sam3_fusion_policy,
     )
     if bool(cfg["output"].get("write_video", True)):
-        draw_fused_tracks_video(video_path, fused_rows, fused_video_out_path, fps, (width, height))
+        draw_fused_tracks_video(
+            video_path,
+            fused_rows,
+            fused_video_out_path,
+            output_fps,
+            (width, height),
+            total_frames=total_frames,
+            source_frame_stride=source_frame_stride,
+        )
 
     return output_dir

@@ -37,6 +37,8 @@ Outputs are written to `outputs/<video_stem>/`:
 - `fusion_report.json`: hard-window and fusion diagnostics
 - `annotated_fused.mp4`: fused single-ID visualization
 
+The default config uses `output.target_fps: 25`. For a 50 FPS input video, YOLO, tracking, SAM3 refinement, MOT files, and output videos are generated on a 25 FPS sampled timeline. Set `output.target_fps: null` to process at the native video FPS.
+
 ## Notes
 
 The Deep-EIoU tracker code is vendored from the official repository:

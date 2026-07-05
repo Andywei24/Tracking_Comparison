@@ -47,6 +47,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "root": "outputs",
         "write_video": True,
         "fourcc": "mp4v",
+        "target_fps": 25,
     },
     "sam3": {
         "enabled": True,
@@ -126,6 +127,7 @@ def validate_config(cfg: dict[str, Any]) -> None:
     detector = cfg["detector"]
     reid = cfg["reid"]
     tracker = cfg["tracker"]
+    output = cfg["output"]
     sam3 = cfg.get("sam3", {})
 
     model_path = resolve_path(detector["model_path"])
@@ -149,6 +151,9 @@ def validate_config(cfg: dict[str, Any]) -> None:
         raise ValueError("detector.batch_size must be >= 1")
     if float(detector.get("conf", 0.1)) < 0:
         raise ValueError("detector.conf must be >= 0")
+    target_fps = output.get("target_fps")
+    if target_fps not in (None, "") and float(target_fps) <= 0:
+        raise ValueError("output.target_fps must be > 0")
 
     if bool(sam3.get("enabled", False)):
         if str(sam3.get("mode", "fallback")).lower() != "fallback":
