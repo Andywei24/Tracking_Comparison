@@ -7,6 +7,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from src.torch_load_compat import legacy_torch_load_for_trusted_checkpoints
+
 
 class ReIDEmbedder:
     def __init__(
@@ -28,11 +30,12 @@ class ReIDEmbedder:
         self.embedding_dim = int(embedding_dim)
         self.height = int(image_size[0])
         self.width = int(image_size[1])
-        self.extractor = FeatureExtractor(
-            model_name=model_name,
-            model_path=str(model_path),
-            device=str(self.device),
-        )
+        with legacy_torch_load_for_trusted_checkpoints():
+            self.extractor = FeatureExtractor(
+                model_name=model_name,
+                model_path=str(model_path),
+                device=str(self.device),
+            )
         self.mean = np.asarray([0.485, 0.456, 0.406], dtype=np.float32)
         self.std = np.asarray([0.229, 0.224, 0.225], dtype=np.float32)
 

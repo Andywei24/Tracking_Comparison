@@ -4,8 +4,14 @@ PyYAML
 scipy
 tqdm
 torch
+torchvision
 ultralytics
 lapx
 cython_bbox; platform_system != "Windows"
+ftfy==6.1.1
+huggingface_hub
+iopath>=0.1.10
+regex
+timm>=1.0.17
 # Install torchreid with:
 # pip install git+https://github.com/KaiyangZhou/deep-person-reid.git

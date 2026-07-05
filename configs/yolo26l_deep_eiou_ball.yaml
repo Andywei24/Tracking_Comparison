@@ -11,9 +11,9 @@ detector:
     - item
 
 reid:
-  enabled: true
+  enabled: false
   model_name: osnet_x1_0
-  model_path: checkpoints/osnet_x1_0_market_256x128_amsgrad_ep150_stp60_lr0.0015_b64_fb10_softmax_labelsmooth_flip.pth
+  model_path: checkpoints/sports_model.pth.tar-60
   image_size: [256, 128]
   embedding_dim: 512
 
@@ -25,10 +25,49 @@ tracker:
   MATCH_THRESH: 0.80
   PROXIMITY_THRESH: 0.50
   APPEARANCE_THRESH: 0.25
-  WITH_REID: true
+  WITH_REID: false
   MIN_BOX_AREA: 4
 
 output:
   root: outputs
   write_video: true
   fourcc: mp4v
+
+sam3:
+  enabled: true
+  mode: fallback
+  repo_path: 'D:\Thesis\sam3'
+  checkpoint_path: 'C:\Users\Andy\.cache\huggingface\hub\models--facebook--sam3\snapshots\3c879f39826c281e95690f02c7821c4de09afae7\sam3.pt'
+  version: sam3
+  prompt: soccer ball
+  prompt_mode: text
+  image_size: 672
+  frame_stride: 1
+  output_prob_thresh: 0.5
+  min_area: 3
+  max_area: 25000
+  window_pre_frames: 30
+  window_post_frames: 30
+  merge_gap_frames: 15
+  trigger_missing_run: 3
+  trigger_id_switch_enabled: false
+  trigger_id_switch_window: 30
+  trigger_id_switch_count: 2
+  trigger_motion_outlier_enabled: true
+  motion_history_frames: 8
+  motion_min_history: 3
+  motion_max_gap_frames: 5
+  motion_min_error_px: 80
+  motion_speed_multiplier: 4.0
+  motion_box_diag_multiplier: 10.0
+  trigger_box_outlier_enabled: true
+  box_area_ratio_max: 5.0
+  box_area_ratio_min: 0.2
+  box_aspect_ratio_min: 0.25
+  box_aspect_ratio_max: 4.0
+  suspicious_fallback_policy: gap
+  sam3_fusion_policy: hard_frames_only
+  sam3_min_fusion_score: 0.7
+  max_objects: 1
+  compile: false
+  use_fa3: false
